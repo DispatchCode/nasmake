@@ -180,3 +180,21 @@ put_num:
         dec         ecx
         jnz         .emit
         ret
+
+; edi = row, esi = column
+; go to row,col (write ESC[edi;esiH)
+goto_rc:
+        mov         eax, edi
+        mov         rdi, [out_len]
+        mov byte    [out_buf + rdi], 27 ; ESC
+        mov byte    [out_buf + rdi + 1], '['
+        add         rdi, 2
+        call        put_num
+        mov byte    [out_buf + rdi], ';'
+        inc         rdi
+        mov         eax, esi
+        call        put_num
+        mov byte    [out_buf + rdi], 'H'
+        inc         rdi
+        mov         [out_len], rdi
+        ret
