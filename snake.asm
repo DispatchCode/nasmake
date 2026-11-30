@@ -72,6 +72,8 @@ s_init:         db      27,"[?1049h",27,"[?25l"
 s_init_len      equ     $ - s_init
 s_reset:        db      27,"[?25h",27,"[?1049l"
 s_reset_len     equ     $ - s_reset
+s_cls:          db      27,"[2J"
+s_cls_len       equ     $ - s_cls
 
 s_grid_tb:      db      "+"
                 times   W*2 db "-"
@@ -79,6 +81,12 @@ s_grid_tb:      db      "+"
 s_grid_tb_len   equ     $ - s_grid_tb
 s_grid_lr:      db      "|"
 s_grid_lr_len   equ     $ - s_grid_lr
+
+; Used to determine the direction: UP, RIGH, DOWN, LEFT
+dx_tab:         db      0, 1, 0, -1
+dy_tab:         db      -1, 0, 1,  0
+
+
 
 section .bss
 
@@ -88,6 +96,20 @@ raw_tio_conf:   resb    TERMIOS_SIZE
 seed:           resq    1
 out_buf:        resb    8192
 out_len:        resq    1
+
+board:          resb    CELLS   ; 3 states: free=0, snake=1, food=2
+snake:          resw    CELLS
+head_idx:       resd    1       ; head / tail position of snake
+tail_idx:       resd    1
+head_x:         resd    1
+head_y:         resd    1
+score:          resd    1
+dir:            resd    1
+dir_next:       resd    1
+length:         resd    1
+food_idx:       resd    1
+food_timer:     resd    1
+
 
 section .text
 global _start
@@ -121,6 +143,29 @@ _start:
 
         PRINT       s_init
 
+_game:
+        call        init_game
+
+; Clean the board, start a new game (reset every state)
+init_game:
+        ; clean the board
+        xor         eax, eax
+        mov         edi, board
+        rep         stosb
+
+        mov dword   [head_x], 7
+        mov dword   [head_y], H/2
+        mov dword   [score], 0
+        mov dword   [dir], 1
+        mov dword   [dir_next], 1
+        mov dword   [head_idx], 2
+        mov dword   [tail_idx], 0
+        mov dword   [length], 3 
+
+        PRINT       s_cls
+
+        ; TODO  draw up/bottom, left/right, snake
+
 quit:
         IOCTL       FD_IN, TCSETS, orig_tio_conf
         PRINT       s_reset
@@ -130,6 +175,7 @@ quit:
         syscall
 
 flush:
+; TODO the real return value should be checked: the write can be partial
         mov         eax, SYS_WRITE
         mov         edi, FD_OUT
         mov         esi, out_buf
