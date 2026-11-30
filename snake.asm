@@ -160,3 +160,23 @@ put:
         pop         rdi
         pop         rcx
         ret
+
+; eax = number, rdi = offset in out_buf
+; The logic is: eax /=10, edx %= 10. As the numbers are in reverse order,
+; the stack is used to push elements and pop them in the right order
+put_num:
+        mov         r8d, 10
+        xor         ecx, ecx
+.div:   xor         edx, edx
+        div         r8d
+        add         dl, '0'
+        push        rdx
+        inc         ecx
+        test        eax, eax
+        jnz         .div
+.emit:  pop         rax
+        mov         [out_buf + rdi], al
+        inc         rdi
+        dec         ecx
+        jnz         .emit
+        ret
