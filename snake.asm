@@ -23,6 +23,13 @@
 %define     W               60      ; field width
 %define     H               30      ; field height
 %define     CELLS           W*H     ; cells
+%define     BORDER_ROW      1
+%define     BORDER_COL      2
+
+; specific for snake
+%define     START_X         7
+%define     START_Y         (H / 2)
+%define     TAIL_CELL       (START_Y * W + START_X - 2)
 
 %define     TCGETS          0x5401
 %define     TCSETS          0x5402
@@ -81,6 +88,9 @@ s_grid_tb:      db      "+"
 s_grid_tb_len   equ     $ - s_grid_tb
 s_grid_lr:      db      "|"
 s_grid_lr_len   equ     $ - s_grid_lr
+
+s_snake_init:   db      "[][][]"
+s_snake_init_len   equ     $ - s_snake_init
 
 ; Used to determine the direction: UP, RIGH, DOWN, LEFT
 dx_tab:         db      0, 1, 0, -1
@@ -145,16 +155,20 @@ _start:
 
 _game:
         call        init_game
+        ; TODO  game loop
+        call        flush
+        jmp         quit        ; TODO just for testing
 
 ; Clean the board, start a new game (reset every state)
 init_game:
         ; clean the board
         xor         eax, eax
         mov         edi, board
+        mov         ecx, CELLS
         rep         stosb
 
-        mov dword   [head_x], 7
-        mov dword   [head_y], H/2
+        mov dword   [head_x], START_X
+        mov dword   [head_y], START_Y
         mov dword   [score], 0
         mov dword   [dir], 1
         mov dword   [dir_next], 1
@@ -164,7 +178,41 @@ init_game:
 
         PRINT       s_cls
 
-        ; TODO  draw up/bottom, left/right, snake
+        ; top side
+        mov         edi, BORDER_ROW
+        mov         esi, BORDER_COL
+        call        goto_rc
+        PRINT       s_grid_tb
+        ; left / right sides
+        mov         ebx, BORDER_ROW + 1
+.side:  mov         edi, ebx
+        mov         esi, BORDER_COL
+        call        goto_rc
+        PRINT       s_grid_lr ; left border
+        mov         esi, BORDER_COL + W*2 + 1
+        mov         edi, ebx
+        call        goto_rc
+        PRINT       s_grid_lr ; right border
+        inc         ebx
+        cmp         ebx, BORDER_ROW + H
+        jbe         .side
+        ; bottom side
+        mov         edi, BORDER_ROW + H + 1
+        mov         esi, BORDER_COL
+        call        goto_rc
+        PRINT       s_grid_tb
+
+        ; That's snake!
+        mov         rax, TAIL_CELL | ((TAIL_CELL+1) << 16) | ((TAIL_CELL+2) << 32)
+        mov         [snake], rax
+        ; always snake, on the board
+        mov dword   [board + TAIL_CELL], 0x00010101
+        mov         edi, BORDER_ROW + 1 + START_Y
+        mov         esi, BORDER_COL + 1 + (START_X - 2)*2
+        call        goto_rc
+        PRINT       s_snake_init
+
+        ret
 
 quit:
         IOCTL       FD_IN, TCSETS, orig_tio_conf
@@ -181,7 +229,7 @@ flush:
         mov         esi, out_buf
         mov         rdx, [out_len]
         syscall
-        mov byte    [out_len], 0
+        mov qword   [out_len], 0
         ret
 
 no_tty:
