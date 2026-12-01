@@ -26,6 +26,11 @@
 %define     BORDER_ROW      1
 %define     BORDER_COL      2
 
+%define     DIR_UP          0
+%define     DIR_RIGHT       1
+%define     DIR_DOWN        2
+%define     DIR_LEFT        3
+
 ; specific for snake
 %define     START_X         7
 %define     START_Y         (H / 2)
@@ -82,21 +87,25 @@ s_reset_len     equ     $ - s_reset
 s_cls:          db      27,"[2J"
 s_cls_len       equ     $ - s_cls
 
-s_grid_tb:      db      "+"
-                times   W*2 db "-"
-                db      "+"
+s_grid_tb:      times   7+(W*2) db "#"
 s_grid_tb_len   equ     $ - s_grid_tb
-s_grid_lr:      db      "|"
+s_grid_lr:      db      "#"
 s_grid_lr_len   equ     $ - s_grid_lr
 
 s_snake_init:   db      "[][][]"
 s_snake_init_len   equ     $ - s_snake_init
+s_body          db      "[]"
+s_body_len      equ     $ - s_body
+s_empty         db      "  "
+s_empty_len     equ     $ - s_empty
+; Snake head, with direction
+head_tab:       db      '/\', '[>', '\/', '<]'
 
 ; Used to determine the direction: UP, RIGH, DOWN, LEFT
 dx_tab:         db      0, 1, 0, -1
-dy_tab:         db      -1, 0, 1,  0
-
-
+dy_tab:         db      -1, 0, 1, 0
+arrow_to_dir    db      DIR_UP, DIR_DOWN, DIR_RIGHT, DIR_LEFT
+tick            dq      0, 140000000  ; 140ms
 
 section .bss
 
@@ -119,7 +128,7 @@ dir_next:       resd    1
 length:         resd    1
 food_idx:       resd    1
 food_timer:     resd    1
-
+in_buf:         resb    32
 
 section .text
 global _start
@@ -153,11 +162,18 @@ _start:
 
         PRINT       s_init
 
-_game:
+game:
         call        init_game
-        ; TODO  game loop
+game_loop:
+        call        read_input
+        call        step
         call        flush
-        jmp         quit        ; TODO just for testing
+
+        mov         eax, SYS_NANOSLEEP
+        mov         edi, tick
+        xor         esi, esi
+        syscall
+        jmp         game_loop
 
 ; Clean the board, start a new game (reset every state)
 init_game:
@@ -170,8 +186,8 @@ init_game:
         mov dword   [head_x], START_X
         mov dword   [head_y], START_Y
         mov dword   [score], 0
-        mov dword   [dir], 1
-        mov dword   [dir_next], 1
+        mov dword   [dir], DIR_RIGHT
+        mov dword   [dir_next], DIR_RIGHT
         mov dword   [head_idx], 2
         mov dword   [tail_idx], 0
         mov dword   [length], 3 
@@ -211,7 +227,6 @@ init_game:
         mov         esi, BORDER_COL + 1 + (START_X - 2)*2
         call        goto_rc
         PRINT       s_snake_init
-
         ret
 
 quit:
@@ -292,3 +307,106 @@ goto_rc:
         inc         rdi
         mov         [out_len], rdi
         ret
+
+; eax is the cell index where the cursor must be moved
+goto_cell:
+        xor         edx, edx
+        mov         ecx, W
+        div         ecx
+        lea         edi, [eax + BORDER_ROW + 1]
+        lea         esi, [edx*2 + BORDER_COL + 1]
+        jmp         goto_rc
+
+read_input:
+        mov         eax, SYS_READ
+        mov         edi, FD_IN
+        mov         esi, in_buf
+        mov         edx, 32
+        syscall
+        test        rax, rax
+        jle         .done
+        xor         ebx, ebx
+.next:  cmp         rbx, rax
+        jae         read_input
+        movzx       ecx, byte [in_buf + rbx]
+        inc         ebx
+        cmp         cl, 'q'
+        je          quit
+        cmp         cl, 27 ; ESC
+        jne         .next
+        lea         edx, [rbx + 1]
+        cmp         rdx, rax
+        jae         .next
+        cmp byte    [in_buf + rbx], '['
+        jne         .next
+        movzx       ecx, byte [in_buf + rbx + 1]
+        add         ebx, 2
+        sub         ecx, 'A'
+        cmp         ecx, 3
+        ja          .next
+        movzx       ecx, byte [arrow_to_dir + rcx]
+        mov         edx, ecx
+        xor         edx, [dir]
+        cmp         edx, 2
+        je          .next
+        mov         [dir_next], ecx
+        jmp         .next
+.done   ret
+
+step:
+        mov        eax, [dir_next]
+        mov        [dir], eax
+        ; new head position
+        movsx      ecx, byte [dx_tab + rax]
+        movsx      edx, byte [dy_tab + rax]
+        add        ecx, [head_x]
+        add        edx, [head_y]
+        ; are we heading into a wall??
+        cmp        ecx, W
+        jae        game_over    ; unsigned: -1 is bigger then W
+        cmp        edx, H
+        jae        game_over    ; same as above
+        mov        [head_x], ecx
+        mov        [head_y], edx
+        ; we don't use r12 in other places...
+        imul       r12d, edx, W
+        ; r12 = (y*W + x) = new head cell!
+        add        r12d, ecx
+        mov        eax, [tail_idx]
+        movzx      eax, word [snake + rax*2]
+        mov byte   [board + rax], 0
+        call       goto_cell
+        PRINT      s_empty
+        mov        eax, [tail_idx]
+        inc        eax
+        cmp        eax, CELLS
+        jb         .tail_ok
+        xor        eax, eax
+.tail_ok:
+        mov        [tail_idx], eax
+        ; Usually find yourself is good, but here results in a game over
+        cmp byte   [board + r12], 1
+        je         game_over
+        mov        eax, [head_idx]
+        movzx      eax, word [snake + rax*2]
+        call       goto_cell
+        PRINT      s_body
+        mov        eax, [head_idx]
+        inc        eax
+        cmp        eax, CELLS
+        jb         .head_ok
+        xor        eax, eax
+.head_ok:
+        mov        [head_idx], eax
+        mov        [snake + rax*2], r12w
+        mov byte   [board + r12], 1
+        mov        eax, r12d
+        call       goto_cell
+        mov        eax, [dir]
+        lea        esi, [head_tab + rax*2]
+        mov        edx, 2
+        call       put
+        ret
+
+game_over:
+        jmp        quit
