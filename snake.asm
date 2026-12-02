@@ -113,7 +113,7 @@ orig_tio_conf:  resb    TERMIOS_SIZE
 raw_tio_conf:   resb    TERMIOS_SIZE
 
 seed:           resq    1
-out_buf:        resb    8192
+out_buf:        resb    2048    ; TODO better check if there is space left
 out_len:        resq    1
 
 board:          resb    CELLS   ; 3 states: free=0, snake=1, food=2
