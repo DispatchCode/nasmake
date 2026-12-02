@@ -441,6 +441,15 @@ step:
         imul       r12d, edx, W
         ; r12 = (y*W + x) = new head cell!
         add        r12d, ecx
+        ; cell is == food index, we found the food!
+        cmp        r12d, [food_idx]
+        jne        .remove_tail
+        inc dword  [score]
+        inc dword  [length]
+        mov dword  [food_idx], -1
+        mov dword  [food_timer], FOOD_WAIT_TICK
+        jmp        .keep_tail
+.remove_tail:
         mov        eax, [tail_idx]
         movzx      eax, word [snake + rax*2]
         mov byte   [board + rax], 0
@@ -453,6 +462,7 @@ step:
         xor        eax, eax
 .tail_ok:
         mov        [tail_idx], eax
+.keep_tail:
         ; Usually find yourself is good, but here results in a game over
         cmp byte   [board + r12], 1
         je         game_over
@@ -475,6 +485,7 @@ step:
         lea        esi, [head_tab + rax*2]
         mov        edx, 2
         call       put
+.done:
         ret
 
 game_over:
