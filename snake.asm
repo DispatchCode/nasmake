@@ -242,11 +242,11 @@ init_game:
 spawn_food:
         dec dword   [food_timer]
         jnz         .done
-        cmp         [food_idx], -1
+        cmp dword   [food_idx], -1
         jz          .place_food
         ; food timer expired, remove from the board
         mov         eax, [food_idx]
-        mov byte    [board + eax], 0
+        mov byte    [board + rax], 0
         call        goto_cell
         PRINT       s_empty
         ; reset index and wait FOOD_WAIT_TICK
@@ -264,7 +264,7 @@ spawn_food:
         je          .found      ; empty cell, put the food here
         inc         eax
         cmp         eax, CELLS
-        jnb         .dont_reset
+        jb          .dont_reset
         xor         eax, eax    ; start from the beginning
 .dont_reset:
         dec         ecx
