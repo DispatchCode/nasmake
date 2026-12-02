@@ -36,6 +36,10 @@
 %define     START_Y         (H / 2)
 %define     TAIL_CELL       (START_Y * W + START_X - 2)
 
+; Food related
+%define     FOOD_WAIT_TICK  8
+%define     FOOD_TICK_QUOTA 70
+
 %define     TCGETS          0x5401
 %define     TCSETS          0x5402
 %define     TCSETSF         0x5404
@@ -91,6 +95,9 @@ s_grid_tb:      times   7+(W*2) db "#"
 s_grid_tb_len   equ     $ - s_grid_tb
 s_grid_lr:      db      "#"
 s_grid_lr_len   equ     $ - s_grid_lr
+
+s_food          db      "()"
+s_food_len      equ     $ - s_food
 
 s_snake_init:   db      "[][][]"
 s_snake_init_len   equ     $ - s_snake_init
@@ -149,6 +156,7 @@ _start:
         mov byte    [raw_tio_conf + C_CC + VMIN], 0
         IOCTL       FD_IN, TCSETS, raw_tio_conf
 
+        ; Used with food randomization (xorshift)
         rdtsc
         mov         [seed], eax
         mov         [seed + 4], edx
@@ -166,6 +174,7 @@ game:
 game_loop:
         call        read_input
         call        step
+        call        spawn_food
         call        flush
 
         mov         eax, SYS_NANOSLEEP
@@ -189,7 +198,9 @@ init_game:
         mov dword   [head_idx], 2
         mov dword   [tail_idx], 0
         mov dword   [length], 3 
-
+        mov dword   [food_timer], 1
+        mov dword   [food_idx], -1
+        
         PRINT       s_cls
 
         ; top side
@@ -225,6 +236,46 @@ init_game:
         mov         esi, BORDER_COL + 1 + (START_X - 2)*2
         call        goto_rc
         PRINT       s_snake_init
+        call        spawn_food
+        ret
+
+spawn_food:
+        dec dword   [food_timer]
+        jnz         .done
+        cmp         [food_idx], -1
+        jz          .place_food
+        ; food timer expired, remove from the board
+        mov         eax, [food_idx]
+        mov byte    [board + eax], 0
+        call        goto_cell
+        PRINT       s_empty
+        ; reset index and wait FOOD_WAIT_TICK
+        mov dword   [food_idx], -1
+        mov dword   [food_timer], FOOD_WAIT_TICK
+        jmp         .done
+.place_food:
+        call        xorshift64
+        shr         rax, 32
+        imul        rax, rax, CELLS
+        shr         rax, 32
+        mov         ecx, CELLS
+.cell_loop:
+        cmp byte    [board + rax], 0
+        je          .found      ; empty cell, put the food here
+        inc         eax
+        cmp         eax, CELLS
+        jnb         .dont_reset
+        xor         eax, eax    ; start from the beginning
+.dont_reset:
+        dec         ecx
+        jnz         .cell_loop
+        jmp         win
+.found: mov byte    [board + rax], 2    ; food
+        mov         [food_idx], eax
+        mov dword   [food_timer], FOOD_TICK_QUOTA
+        call        goto_cell
+        PRINT       s_food
+.done:
         ret
 
 quit:
@@ -250,9 +301,19 @@ no_tty:
         mov         eax, SYS_EXIT
         syscall
 
-;##############################
-;       UTILITIES            #
-;##############################
+xorshift64:
+        mov         rax, [seed]
+        mov         rdx, rax
+        shl         rdx, 13
+        xor         rax, rdx
+        mov         rdx, rax
+        shr         rdx, 7
+        xor         rax, rdx
+        mov         rdx, rax
+        shl         rdx, 17
+        xor         rax, rdx
+        mov         [seed], rax
+        ret
 
 put:
         push        rcx
@@ -417,4 +478,9 @@ step:
         ret
 
 game_over:
+        ; TODO  you lost, screen
+        jmp        quit
+
+win:
+        ; TODO you won message!
         jmp        quit
