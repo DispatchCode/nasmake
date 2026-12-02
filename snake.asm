@@ -123,8 +123,7 @@ tail_idx:       resd    1
 head_x:         resd    1
 head_y:         resd    1
 score:          resd    1
-dir:            resd    1
-dir_next:       resd    1
+dir_queue:      resd    1       ; [ curr ][ 0xFF ][ 0xFF ][ 0xFF ]
 length:         resd    1
 food_idx:       resd    1
 food_timer:     resd    1
@@ -186,8 +185,7 @@ init_game:
         mov dword   [head_x], START_X
         mov dword   [head_y], START_Y
         mov dword   [score], 0
-        mov dword   [dir], DIR_RIGHT
-        mov dword   [dir_next], DIR_RIGHT
+        mov dword   [dir_queue], 0xffffff00 | DIR_RIGHT
         mov dword   [head_idx], 2
         mov dword   [tail_idx], 0
         mov dword   [length], 3 
@@ -345,17 +343,27 @@ read_input:
         cmp         ecx, 3
         ja          .next
         movzx       ecx, byte [arrow_to_dir + rcx]
-        mov         edx, ecx
-        xor         edx, [dir]
+        mov         r8d, [dir_queue]
+        and         r8d, 0x80808080               ; MSB of each byte set: full?
+        jz          .next                         ; full!
+        bsf         r8d, r8d                      ; take the first bit set
+        shr         r8d, 3                        ; / 8, index in the queue
+        movzx       edx, byte [dir_queue + r8 -1] ; current / actual direction
+        xor         edx, ecx
+        jz          .next                         ; same direction, skip
         cmp         edx, 2
-        je          .next
-        mov         [dir_next], ecx
+        je          .next                         ; opposite direction, skip
+        mov         [dir_queue + r8], cl
         jmp         .next
 .done   ret
 
 step:
-        mov        eax, [dir_next]
-        mov        [dir], eax
+        cmp byte   [dir_queue + 1], 0xff
+        je         .same_dir                    ; same direction
+        shr dword  [dir_queue], 8
+        or dword   [dir_queue], 0xff000000
+.same_dir:
+        movzx      eax, byte [dir_queue]
         ; new head position
         movsx      ecx, byte [dx_tab + rax]
         movsx      edx, byte [dy_tab + rax]
@@ -402,7 +410,7 @@ step:
         mov byte   [board + r12], 1
         mov        eax, r12d
         call       goto_cell
-        mov        eax, [dir]
+        movzx      eax, byte [dir_queue]
         lea        esi, [head_tab + rax*2]
         mov        edx, 2
         call       put
