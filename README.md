@@ -25,3 +25,7 @@ The terminal must be at least 124 columns wide and 32 rows high.
 - `q`: quit
 
 Eat the food `()` to grow. Food does not stay forever: if you are too slow, it disappears and shows up somewhere else. Hitting a wall or yourself ends the game.
+
+## License
+
+GPL-2.0. See [LICENSE](LICENSE).

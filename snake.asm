@@ -1,3 +1,5 @@
+; SPDX-License-Identifier: GPL-2.0-only
+; Copyright (C) 2026 Marco Crivellari
 ; 
 ; Snake implementation in Assembly x64, no glibc
 ; 
