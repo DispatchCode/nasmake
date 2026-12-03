@@ -42,9 +42,17 @@
 %define     SCORE_ROW       3
 %define     SCORE_COL       25
 
+; Score based tick: every 5 levels, tick decrease of
+; TICK_DEC ms. It can be adjusted easily to decrease at
+; every eating fruit :-)
+%define     TICK_MAX        200000000   ; 200 ms
+%define     TICK_MIN        60000000    ;  60 ms
+%define     TICK_DEC        15000000    ;  15 ms
+%define     TICK_LEVELS     5
+
 ; Food related
 %define     FOOD_WAIT_TICK  8
-%define     FOOD_TICK_QUOTA 70
+%define     FOOD_TICK_QUOTA 50
 
 %define     TCGETS          0x5401
 %define     TCSETS          0x5402
@@ -121,7 +129,6 @@ s_score_len     equ     $ - s_score
 dx_tab:         db      0, 1, 0, -1
 dy_tab:         db      -1, 0, 1, 0
 arrow_to_dir    db      DIR_UP, DIR_DOWN, DIR_RIGHT, DIR_LEFT
-tick            dq      0, 140000000  ; 140ms
 
 section .bss
 
@@ -185,12 +192,32 @@ game_loop:
         call        step
         call        spawn_food
         call        flush
+        call        sleep
 
+        jmp         game_loop
+
+sleep:
+        mov         eax, [score]
+        xor         edx, edx
+        ; Get the level based on the score
+        mov         ecx, TICK_LEVELS
+        div         ecx
+        imul        rax, rax, TICK_DEC
+        ; Tick must be between max and min
+        mov         edx, TICK_MAX
+        sub         rdx, rax
+        mov         eax, TICK_MIN
+        cmp         rdx, rax
+        cmovl       rdx, rax
+        ; tv_sec = 0, tv_nsec = edx (pushed in reverse order)
+        push        rdx
+        push        0
         mov         eax, SYS_NANOSLEEP
-        mov         edi, tick
+        mov         rdi, rsp    ; tv_sec, tv_nsec
         xor         esi, esi
         syscall
-        jmp         game_loop
+        add         rsp, 16
+        ret
 
 ; Clean the board, start a new game (reset every state)
 init_game:
