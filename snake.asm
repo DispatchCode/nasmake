@@ -23,8 +23,8 @@
 %define     W               60      ; field width
 %define     H               30      ; field height
 %define     CELLS           W*H     ; cells
-%define     BORDER_ROW      1
-%define     BORDER_COL      2
+%define     BORDER_ROW      5
+%define     BORDER_COL      25
 
 %define     DIR_UP          0
 %define     DIR_RIGHT       1
