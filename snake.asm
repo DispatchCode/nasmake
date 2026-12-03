@@ -36,6 +36,10 @@
 %define     START_Y         (H / 2)
 %define     TAIL_CELL       (START_Y * W + START_X - 2)
 
+; Score position
+%define     SCORE_ROW       3
+%define     SCORE_COL       25
+
 ; Food related
 %define     FOOD_WAIT_TICK  8
 %define     FOOD_TICK_QUOTA 70
@@ -108,6 +112,9 @@ s_empty_len     equ     $ - s_empty
 ; Snake head, with direction
 head_tab:       db      '/\', '[>', '\/', '<]'
 
+s_score         db      "Score: "
+s_score_len     equ     $ - s_score
+
 ; Used to determine the direction: UP, RIGH, DOWN, LEFT
 dx_tab:         db      0, 1, 0, -1
 dy_tab:         db      -1, 0, 1, 0
@@ -120,8 +127,8 @@ orig_tio_conf:  resb    TERMIOS_SIZE
 raw_tio_conf:   resb    TERMIOS_SIZE
 
 seed:           resq    1
+; out_buf is stored in r15
 out_buf:        resb    2048    ; TODO better check if there is space left
-out_len:        resq    1
 
 board:          resb    CELLS   ; 3 states: free=0, snake=1, food=2
 snake:          resw    CELLS
@@ -140,7 +147,7 @@ section .text
 global _start
 
 _start:
-
+        mov         r15d, out_buf
         IOCTL       FD_IN, TCGETS, orig_tio_conf
         test        rax, rax
         js          no_tty
@@ -203,6 +210,7 @@ init_game:
         
         PRINT       s_cls
 
+        call        print_score
         ; top side
         mov         edi, BORDER_ROW
         mov         esi, BORDER_COL
@@ -291,9 +299,10 @@ flush:
         mov         eax, SYS_WRITE
         mov         edi, FD_OUT
         mov         esi, out_buf
-        mov         rdx, [out_len]
+        mov         rdx, r15
+        sub         rdx, rsi
         syscall
-        mov qword   [out_len], 0
+        mov         r15, out_buf
         ret
 
 no_tty:
@@ -319,17 +328,16 @@ put:
         push        rcx
         push        rdi
         push        rsi
-        mov         edi, out_buf
-        add         edi, [out_len]
+        mov         rdi, r15
         mov         ecx, edx
-        add         [out_len], rcx
         rep         movsb
+        mov         r15, rdi
         pop         rsi
         pop         rdi
         pop         rcx
         ret
 
-; eax = number, rdi = offset in out_buf
+; eax = number
 ; The logic is: eax /=10, edx %= 10. As the numbers are in reverse order,
 ; the stack is used to push elements and pop them in the right order
 put_num:
@@ -343,8 +351,8 @@ put_num:
         test        eax, eax
         jnz         .div
 .emit:  pop         rax
-        mov         [out_buf + rdi], al
-        inc         rdi
+        mov         [r15], al
+        inc         r15
         dec         ecx
         jnz         .emit
         ret
@@ -353,18 +361,24 @@ put_num:
 ; go to row,col (write ESC[edi;esiH)
 goto_rc:
         mov         eax, edi
-        mov         rdi, [out_len]
-        mov byte    [out_buf + rdi], 27 ; ESC
-        mov byte    [out_buf + rdi + 1], '['
-        add         rdi, 2
+        mov word    [r15], 0x5b1b ; ESC[
+        add         r15, 2
         call        put_num
-        mov byte    [out_buf + rdi], ';'
-        inc         rdi
+        mov byte    [r15], ';'
+        inc         r15
         mov         eax, esi
         call        put_num
-        mov byte    [out_buf + rdi], 'H'
-        inc         rdi
-        mov         [out_len], rdi
+        mov byte    [r15], 'H'
+        inc         r15
+        ret
+
+print_score:
+        mov         edi, SCORE_ROW
+        mov         esi, SCORE_COL
+        call        goto_rc
+        PRINT       s_score
+        mov         eax, [score]
+        call        put_num 
         ret
 
 ; eax is the cell index where the cursor must be moved
@@ -448,6 +462,7 @@ step:
         inc dword  [length]
         mov dword  [food_idx], -1
         mov dword  [food_timer], FOOD_WAIT_TICK
+        call       print_score
         jmp        .keep_tail
 .remove_tail:
         mov        eax, [tail_idx]
