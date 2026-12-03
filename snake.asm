@@ -11,6 +11,7 @@
 ;
 ;   https://en.wikipedia.org/wiki/ANSI_escape_code
 ;
+default     abs
 
 %define     FD_IN           0
 %define     FD_OUT          1
