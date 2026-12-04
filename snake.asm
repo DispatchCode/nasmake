@@ -25,7 +25,7 @@ default     abs
 
 %define     W               60      ; field width
 %define     H               30      ; field height
-%define     CELLS           W*H     ; cells
+%define     CELLS           (W*H)     ; cells
 %define     BORDER_ROW      5
 %define     BORDER_COL      25
 
@@ -81,10 +81,11 @@ default     abs
 %define     TCFLSH          0x540B
 %define     PX_W            (W * 4)     ; 2 ch for cell with 2 px for char
 %define     PX_H            (H * 2)     ; 2 px for row
-%define     FIZZ_TAPS       0x2803      ; LFSR 14-bit, refer to the table (eg Wikipedia)
-%define     FIZZ_YBITS      6           ; y = 6 low bits, x = 8 high bit
-%define     FIZZ_BATCH      64          ; px per frame
+; Grow at the same speed if W/H are changed
+%define     FIZZ_BATCH      ((PX_W*PX_H)/225)  ; px per frame
+%define     FIZZ_YBITS      6
 %define     FIZZ_COLS       (W * 2)     ; chars per row
+%define     FIZZ_TAPS       0x2803
 
 %define     GAME_OVER_VISIBLE 27
 
@@ -153,7 +154,6 @@ s_red_len       equ     $ - s_red
 s_game_over:    db      27,"[0m",27,"[1;97;41m  GAME OVER - press a key  ",27,"[0m"
 s_game_over_len equ     $ - s_game_over
 
-; Fzz
 fizz_glyphs:
         db      0x20, 0x20, 0x20        ;  0  0000  (unused)
         db      0xE2, 0x96, 0x98        ;  1  0001  U+2598  top left
