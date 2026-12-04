@@ -4,7 +4,9 @@ Snake written in x86-64 assembly (NASM) for Linux, made during Hack Week 2026.
 
 The game over screen has been inspired by Wolfenstein 3D (refer to Fabien Sanglard's [article](https://fabiensanglard.net/fizzlefade/)).
 
-https://github.com/user-attachments/assets/5a4e9de0-41d3-4dc0-9a6c-9a8b5b165088
+https://github.com/user-attachments/assets/23aa0af6-7f4e-41f8-9827-0992d71fc59b
+
+*Run the game, eat, hit a wall!*
 
 There is no libc, only `ioctl` with termios to put the terminal in raw mode, `read` for the keyboard, `write` for the output and `nanosleep` for the game speed.
 Everything on screen is drawn with ANSI escape codes.
