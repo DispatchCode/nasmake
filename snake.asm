@@ -75,6 +75,19 @@ default     abs
 %define     VMIN            6
 %define     TERMIOS_SIZE    36
 
+; https://fabiensanglard.net/fizzlefade/
+; Refer to "Linear-feedback shift register" (Wikipedia)
+; Fizzle constant
+%define     TCFLSH          0x540B
+%define     PX_W            (W * 4)     ; 2 ch for cell with 2 px for char
+%define     PX_H            (H * 2)     ; 2 px for row
+%define     FIZZ_TAPS       0x2803      ; LFSR 14-bit, refer to the table (eg Wikipedia)
+%define     FIZZ_YBITS      6           ; y = 6 low bits, x = 8 high bit
+%define     FIZZ_BATCH      64          ; px per frame
+%define     FIZZ_COLS       (W * 2)     ; chars per row
+
+%define     GAME_OVER_VISIBLE 27
+
 ;######################################
 ;           MACRO SECTION                
 ;######################################
@@ -131,6 +144,37 @@ dx_tab:         db      0, 1, 0, -1
 dy_tab:         db      -1, 0, 1, 0
 arrow_to_dir    db      DIR_UP, DIR_DOWN, DIR_RIGHT, DIR_LEFT
 
+s_dot           db      "."
+s_dot_len       equ     $ - s_dot
+
+; Game over, YOU LOST!
+s_red:          db      27,"[31m"
+s_red_len       equ     $ - s_red
+s_game_over:    db      27,"[0m",27,"[1;97;41m  GAME OVER - press a key  ",27,"[0m"
+s_game_over_len equ     $ - s_game_over
+
+; Fzz
+fizz_glyphs:
+        db      0x20, 0x20, 0x20        ;  0  0000  (unused)
+        db      0xE2, 0x96, 0x98        ;  1  0001  U+2598  top left
+        db      0xE2, 0x96, 0x9D        ;  2  0010  U+259D  top right
+        db      0xE2, 0x96, 0x80        ;  3  0011  U+2580  upper half
+        db      0xE2, 0x96, 0x96        ;  4  0100  U+2596  bottom left
+        db      0xE2, 0x96, 0x8C        ;  5  0101  U+258C  left half
+        db      0xE2, 0x96, 0x9E        ;  6  0110  U+259E  top right + bottom left
+        db      0xE2, 0x96, 0x9B        ;  7  0111  U+259B  all but bottom right
+        db      0xE2, 0x96, 0x97        ;  8  1000  U+2597  bottom right
+        db      0xE2, 0x96, 0x9A        ;  9  1001  U+259A  top left + bottom right
+        db      0xE2, 0x96, 0x90        ; 10  1010  U+2590  right half
+        db      0xE2, 0x96, 0x9C        ; 11  1011  U+259C  all but bottom left
+        db      0xE2, 0x96, 0x84        ; 12  1100  U+2584  lower half
+        db      0xE2, 0x96, 0x99        ; 13  1101  U+2599  all but top right
+        db      0xE2, 0x96, 0x9F        ; 14  1110  U+259F  all but top left
+        db      0xE2, 0x96, 0x88        ; 15  1111  U+2588  full block
+
+fizz_ts:        dq      0, 16000000     ; 16 ms per frame
+wait_ts:        dq      0, 50000000
+
 section .bss
 
 orig_tio_conf:  resb    TERMIOS_SIZE
@@ -152,9 +196,12 @@ length:         resd    1
 food_idx:       resd    1
 food_timer:     resd    1
 in_buf:         resb    32
+fizzle_px:      resb    FIZZ_COLS*H     ; "square" for chars
 
 section .text
 global _start
+
+; IMPORTANT: never use r15d as it hold the out_buf pointer
 
 _start:
         mov         r15d, out_buf
@@ -533,9 +580,88 @@ step:
 .done:
         ret
 
+; More details on top (FIZZ* constants defiitions)
+; WARN: never touch ebx, as it is the LFRS state
+;       never touch r13d, used as frame counter
+fizzle_fade:
+        PRINT      s_red
+        xor        r13d, r13d           ; pixel draw in this frame
+        mov        ebx, 1               ; rndval
+        xor        eax, eax
+        xor        edx, edx
+        call       fizzle_plot          ; (0,0), this is not plotted by Wolf.
+.loop:  mov        eax, ebx
+        and        eax, 1
+        neg        eax
+        and        eax, FIZZ_TAPS
+        shr        ebx, 1
+        xor        ebx, eax
+        mov        eax, ebx
+        shr        eax, FIZZ_YBITS      ; shift out y to get x
+        mov        edx, ebx
+        and        edx, (1 << FIZZ_YBITS) - 1   ; y
+        cmp        eax, PX_W
+        jae        .next
+        cmp        edx, PX_H
+        jae        .next
+        call       fizzle_plot
+        inc        r13d
+        cmp        r13d, FIZZ_BATCH
+        jb         .next
+        xor        r13d, r13d
+        call       flush                ; plot the partial data we have
+        mov        eax, SYS_NANOSLEEP
+        mov        edi, fizz_ts
+        xor        esi, esi
+        syscall
+.next:  cmp        ebx, 1
+        jne        .loop
+        jmp        flush
+
+; eax = x, edx = y
+fizzle_plot:
+        mov        ecx, eax
+        and        ecx, 1
+        mov        r8d, edx
+        and        r8d, 1
+        lea        ecx, [rcx + r8 * 2]  ; take the quadrant (0-3)
+        mov        r8d, 1
+        shl        r8d, cl              ; bit of the quadrant
+        shr        eax, 1               ; col
+        shr        edx, 1               ; row
+        imul       r9d, edx, FIZZ_COLS
+        add        r9d, eax
+        or         [fizzle_px + r9], r8b
+        movzx      r10d, byte [fizzle_px + r9]
+        lea        edi, [edx + BORDER_ROW + 1]
+        lea        esi, [eax + BORDER_COL + 1]
+        call       goto_rc
+        ; r10+r10*2 = r10*3 SIB index defines only 2,4,8.
+        ; 3 because of 3 bytes characters (refer to the table)
+        lea        rsi, [fizz_glyphs + r10 + r10*2]
+        mov        edx, 3
+        jmp        put
+
 game_over:
-        ; TODO  you lost, screen
-        jmp        quit
+        call       fizzle_fade
+        mov        edi, BORDER_ROW + 1 + H/2
+        mov        esi, BORDER_COL + 1 + W - GAME_OVER_VISIBLE / 2
+        call       goto_rc
+        PRINT      s_game_over
+        call       flush
+        IOCTL      FD_IN, TCFLSH, 0     ; ignore pressed key
+.wait:  mov        eax, SYS_READ
+        mov        edi, FD_IN
+        mov        esi, in_buf
+        mov        edx, 1
+        syscall
+        test       rax, rax
+        jg         quit
+        mov        eax, SYS_NANOSLEEP
+        mov        edi, wait_ts
+        xor        esi, esi
+        syscall
+        jmp        .wait
 
 win:
         ; TODO you won message!
