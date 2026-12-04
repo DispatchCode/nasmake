@@ -40,8 +40,16 @@ default     abs
 %define     TAIL_CELL       (START_Y * W + START_X - 2)
 
 ; Score position
-%define     SCORE_ROW       3
+%define     SCORE_ROW       4
 %define     SCORE_COL       25
+
+; Food countdown
+%define     FOOD_CNTDOWN_ROW       4
+%define     FOOD_CNTDOWN_COL       40
+
+; Help position
+%define     HELP_ROW        2
+%define     HELP_COL        (W/2 + 18)
 
 ; Score based tick: every 5 levels, tick decrease of
 ; TICK_DEC ms. It can be adjusted easily to decrease at
@@ -87,8 +95,6 @@ default     abs
 %define     FIZZ_COLS       (W * 2)     ; chars per row
 %define     FIZZ_TAPS       0x2803
 
-%define     GAME_OVER_VISIBLE 27
-
 ;######################################
 ;           MACRO SECTION                
 ;######################################
@@ -125,33 +131,43 @@ s_grid_tb_len   equ     $ - s_grid_tb
 s_grid_lr:      db      "#"
 s_grid_lr_len   equ     $ - s_grid_lr
 
-s_food          db      "()"
+s_food:         db      "()"
 s_food_len      equ     $ - s_food
 
 s_snake_init:   db      "[][][]"
 s_snake_init_len   equ     $ - s_snake_init
-s_body          db      "[]"
+s_body:         db      "[]"
 s_body_len      equ     $ - s_body
-s_empty         db      "  "
+s_empty:        db      "  "
 s_empty_len     equ     $ - s_empty
 ; Snake head, with direction
 head_tab:       db      '/\', '[>', '\/', '<]'
 
-s_score         db      "Score: "
+s_score:        db      "Score: "
 s_score_len     equ     $ - s_score
+
+s_help:         db      "Use arrow keys to change direction. q (quit) or r (restart)"
+s_help_len      equ     $ - s_help
+
+s_food_cntdwn:  db      "Food disappear in: "
+s_food_cntdwn_len  equ  $ - s_food_cntdwn
+s_no_food:      db      "-"
+s_no_food_len   equ     $ - s_no_food
+s_pad:          db      "    "
+s_pad_len       equ     $ - s_pad
 
 ; Used to determine the direction: UP, RIGH, DOWN, LEFT
 dx_tab:         db      0, 1, 0, -1
 dy_tab:         db      -1, 0, 1, 0
-arrow_to_dir    db      DIR_UP, DIR_DOWN, DIR_RIGHT, DIR_LEFT
+arrow_to_dir:   db      DIR_UP, DIR_DOWN, DIR_RIGHT, DIR_LEFT
 
-s_dot           db      "."
+s_dot:          db      "."
 s_dot_len       equ     $ - s_dot
 
 ; Game over, YOU LOST!
 s_red:          db      27,"[31m"
 s_red_len       equ     $ - s_red
-s_game_over:    db      27,"[0m",27,"[1;97;41m  GAME OVER - press a key  ",27,"[0m"
+s_game_over:    db      27,"[0m",27,"[1;97;41m  GAME OVER - press q (quit) or r (restart)  ",27,"[0m"
 s_game_over_len equ     $ - s_game_over
 
 fizz_glyphs:
@@ -244,7 +260,8 @@ game_loop:
 
         jmp         game_loop
 
-sleep:
+; rax: tick duration in ns, based on level (score)
+tick_ns:
         mov         eax, [score]
         xor         edx, edx
         ; Get the level based on the score
@@ -257,8 +274,13 @@ sleep:
         mov         eax, TICK_MIN
         cmp         rdx, rax
         cmovl       rdx, rax
+        mov         rax, rdx
+        ret
+
+sleep:
+        call        tick_ns
         ; tv_sec = 0, tv_nsec = edx (pushed in reverse order)
-        push        rdx
+        push        rax
         push        0
         mov         eax, SYS_NANOSLEEP
         mov         rdi, rsp    ; tv_sec, tv_nsec
@@ -288,6 +310,10 @@ init_game:
         PRINT       s_cls
 
         call        print_score
+        mov         edi, HELP_ROW
+        mov         esi, HELP_COL
+        call        goto_rc
+        PRINT       s_help
         ; top side
         mov         edi, BORDER_ROW
         mov         esi, BORDER_COL
@@ -361,6 +387,7 @@ spawn_food:
         call        goto_cell
         PRINT       s_food
 .done:
+        call        print_food_cntdwn
         ret
 
 quit:
@@ -456,6 +483,39 @@ print_score:
         PRINT       s_score
         mov         eax, [score]
         call        put_num 
+        ret
+
+print_food_cntdwn:
+        mov         edi, FOOD_CNTDOWN_ROW
+        mov         esi, FOOD_CNTDOWN_COL
+        call        goto_rc
+        PRINT       s_food_cntdwn
+        cmp dword   [food_idx], -1
+        je          .no_food
+        call        tick_ns
+        mov         ecx, [food_timer]
+        imul        rax, rcx            ; round up, to don't lose precision
+        add         rax, 100000000 - 1
+        xor         edx, edx
+        mov         ecx, 100000000
+        div         rcx
+        xor         edx, edx
+        mov         ecx, 10
+        div         ecx         ; eax = seconds, edx = tenths of a second
+        push        rdx
+        call        put_num
+        mov byte    [r15], '.'
+        inc         r15
+        pop         rax
+        add         al, '0'
+        mov         [r15], al
+        inc         r15
+        mov byte    [r15], 's'
+        inc         r15
+        jmp         .pad
+.no_food:
+        PRINT       s_no_food
+.pad:   PRINT       s_pad
         ret
 
 ; eax is the cell index where the cursor must be moved
@@ -645,7 +705,7 @@ fizzle_plot:
 game_over:
         call       fizzle_fade
         mov        edi, BORDER_ROW + 1 + H/2
-        mov        esi, BORDER_COL + 1 + W - GAME_OVER_VISIBLE / 2
+        mov        esi, BORDER_COL + 1 + W/2
         call       goto_rc
         PRINT      s_game_over
         call       flush
